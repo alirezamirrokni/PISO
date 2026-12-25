@@ -1,0 +1,49 @@
+experiment:
+  tuning_seed: 1000
+  evaluation_seed: 5000
+  oracle_seed_offset: 1000000
+  tuning_problems: 16
+  evaluation_problems: 64
+  checkpoints: 40
+  dimension: 50
+  hidden_smoothness: 0.1
+  deployments_per_dimension: 160
+  noise: 0.003
+  radius: 0.25
+  warm_radius: 0.25
+  step_exponents: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+  gain_exponents: [0, 1, 2, 3, 4, 5, 6, 7]
+  direction_counts: [1, 2, 4, 8, 16, 32, 64, 128]
+  dimension_multipliers: [1, 1.5, 2, 3, 4, 6, 8, 12]
+suites:
+  smoothness:
+    values: [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]
+    noise_levels: [0.003, 0.01]
+    methods: [PISOWarm, PISO, GaussianPISO, TrackerWarm, Tracker, ZOS, ZOSMany, PZOS]
+  dimension:
+    values: [25, 50, 100, 200]
+    methods: [PISOWarm, PISO, TrackerWarm, Tracker, ZOS, ZOSMany, PZOS]
+  radius:
+    values: [0.125, 0.25, 0.5, 1.0, 2.0, 4.0]
+    noise: 0.01
+    methods: [PISO, PISOSmoothed]
+  warm_start:
+    budgets: [400, 1000, 2000, 8000]
+    smoothness_values: [0.1, 0.3]
+    methods: [PISO, PISOWarm, Tracker, TrackerWarm]
+  guided_early:
+    budgets: [10, 20, 30, 50, 100, 400]
+    smoothness_values: [0.1, 0.3]
+    step_exponents: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]
+    isotropic_weights: [1.0, 0.98, 0.95, 0.9, 0.8, 0.6, 0.4, 0.2]
+    tuning_problems: 64
+    evaluation_problems: 256
+  guided:
+    budgets: [400, 800, 1600, 3200, 8000]
+    smoothness_values: [0.0, 0.05, 0.1, 0.2, 0.3, 0.4, 0.5]
+    step_exponents: [3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    isotropic_weights: [1.0, 0.98, 0.95, 0.9, 0.8, 0.6, 0.4, 0.2]
+plotting:
+  noise: 0.003
+  hidden_smoothness: 0.1
+  methods: [PISOWarm, PISO, TrackerWarm, ZOS, ZOSMany, PZOS]

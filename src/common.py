@@ -96,9 +96,9 @@ def style_axis(axis, label_size=17.0, tick_size=13.0, title_size=17.0):
         tick.set_fontweight("bold")
 
 
-def legend_below(figure, handles, labels, size=12.0, y=0.018):
+def legend_below(figure, handles, labels, size=12.0, y=0.018, columns=None):
     if handles:
-        figure.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, y), ncol=len(handles),
+        figure.legend(handles, labels, loc="lower center", bbox_to_anchor=(0.5, y), ncol=columns or len(handles),
                       frameon=False, prop={"size": size, "weight": "bold"}, handlelength=1.25,
                       columnspacing=0.48, handletextpad=0.28)
 

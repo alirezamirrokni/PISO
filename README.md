@@ -23,7 +23,7 @@ G_k     = γ h_{k+1} + λ R_k + (1 − λ) m_{k+1}              λ = 0: PISO,  �
 x_{k+1} = x_k − η_k G_k
 ```
 
-The paper proves $O(d^2\varepsilon^{-6})$ (and $O(d^2\varepsilon^{-5})$ under a Lipschitz Hessian) function-evaluation complexity without a bound on the unknown gradient, and predicts the best momentum $\rho^\star = 1 - 1/c_d$. Every experiment runs four variants: **GaussianPISO** and **CyclePISO** (probes cycling through a random orthonormal frame), each with $\lambda = 0$ (PISO) and $\lambda > 0$ (PISO²).
+The paper proves $O(d^2\varepsilon^{-6})$ (and $O(d^2\varepsilon^{-5})$ under a Lipschitz Hessian) function-evaluation complexity without a bound on the unknown gradient, and predicts the best momentum $\rho^\star = 1 - 1/c_d$. The application experiments run four variants: **GaussianPISO** and **CyclePISO** (probes cycling through a random orthonormal frame), each with $\lambda = 0$ (PISO) and $\lambda > 0$ (PISO²).
 
 ## Installation
 
@@ -42,6 +42,7 @@ Each command runs one experiment with the paper's configuration and writes CSV t
 ```bash
 python main.py pricing                   # pricing figure            -> results/pricing/pricing.pdf
 python main.py classification            # classification figure + summary.csv (test loss and accuracy)
+python main.py controlled --jobs 8       # controlled.pdf and controlled-study CSV tables
 python main.py routing --jobs 8          # routing_trajectories.pdf, routing_pairwise_*.pdf
 python main.py security --jobs 8         # security_trajectories.pdf, security_by_dimension.pdf
 python main.py rl --jobs 8               # rl.pdf
@@ -59,6 +60,7 @@ python main.py rl --set "experiment.seeds=[100,101]" experiment.max_trajectories
 |---|---|---|
 | `pricing` | 6 weeks × 100 simulations, 10 products, 40 buyers | 5,000 samples |
 | `classification` | 5 values of τ × 100 simulations | 10,000 samples |
+| `controlled` | synthetic performative prediction with smoothness, dimension, radius, warm-start and guided-direction sweeps | up to $160d$ deployments |
 | `routing` | 225 random toll networks | 150 iterations |
 | `security` | 427 security games, $d_x \in [2, 300]$ | 500 iterations |
 | `rl` | 20 seeds | 100,000 trajectories |
@@ -66,15 +68,22 @@ python main.py rl --set "experiment.seeds=[100,101]" experiment.max_trajectories
 
 All hyperparameters are in `configs/`; the tuning grids are listed in the appendix of the paper. The routing and security games use the prescribed momentum $\rho^\star = 1 - 1/c_d$ for each instance (`rho: optimal`). The known-component momentum is $\rho_K = 0$ (a fresh known estimate) everywhere except performative RL, which uses $\rho_K = 0.9$, and the $\rho_K$ ablation. The known state starts at $h_0 = \hat g_K(x_0)$.
 
+The controlled study tunes each method on 16 problem instances and evaluates the selected setting on 64 different instances. The early guided-direction sweep uses 64 tuning and 256 evaluation instances. The budget counts the warm start and the deployments used to obtain the known gradient. The controlled runner saves endpoint results in `summary.csv`, recorded curves in `trajectories.csv`, and the search results in `tuning.csv`. The guided-direction results and starting alignment are in `guided.csv` and `guided_alignment.csv`.
+
 ## Baselines
 
 | Setting | Baselines |
 |---|---|
 | Pricing, classification | GZO-NS and GZO-HS (guided ZO with the known component), ZO-TG (two-point Gaussian), ZO-OGVR (one-point with variance reduction) |
+| Controlled study | Tracker ($\gamma=0$), ZOS with tuned direction counts, ZOS with at least $d$ directions, and the memoryless estimator ($m_t=0$) |
 | Routing, security | ZOS (two-point ZO), PZOS (exact leader gradient + ZO follower response), GZO-NS, GZO-HS |
 | Performative RL | Vanilla PG, ZO-TG, ZO-OGVR, GZO-NS, GZO-HS, PePG (privileged: exact response derivatives) |
 
 ## Results
+
+**Controlled study** ($d=50$, 64 evaluation problems per setting). Squared gradient norm after 8,000 deployments across hidden smoothness levels, and squared gradient norm over the deployment budget at $L_v=0.1$. Shading shows one standard error.
+
+![Controlled study](figures/controlled.png)
 
 **Multiproduct pricing** (6 weekly instances, $d = 10$, 100 simulations; lower is better). The cycling PISO variants reach the lowest objective on every instance.
 

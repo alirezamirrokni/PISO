@@ -10,6 +10,7 @@ ROOT = Path(__file__).resolve().parent
 EXPERIMENTS = {
     "pricing": "src.pricing.experiment",
     "classification": "src.classification.experiment",
+    "controlled": "src.controlled.experiment",
     "ablations": "src.pricing.ablations",
     "routing": "src.bilevel.experiment",
     "security": "src.bilevel.experiment",
@@ -22,7 +23,7 @@ def main():
     parser.add_argument("experiment", choices=EXPERIMENTS)
     parser.add_argument("--config", type=Path, help="Default: configs/<experiment>.yaml")
     parser.add_argument("--output", type=Path, help="Default: results/<experiment>")
-    parser.add_argument("--jobs", type=int, default=1, help="Parallel workers (ablations, routing, security, rl)")
+    parser.add_argument("--jobs", type=int, default=1, help="Parallel workers (controlled, ablations, routing, security, rl)")
     parser.add_argument("--set", nargs="*", default=[], metavar="KEY=VALUE",
                         help="Override config entries, e.g. experiment.simulations=5")
     args = parser.parse_args()
