@@ -39,12 +39,12 @@ class Method:
     def tag_seed(self, iteration, tag):
         return stable_seed(self.seed, self.problem.family, self.instance_id, iteration, tag)
 
-    def two_point(self, x, direction, mu, warm):
+    def two_point(self, x, direction, mu, warm, cross_evaluation=False):
         problem = self.problem
         plus_y, plus_warm = problem.response(x + mu * direction, warm)
         minus_y, minus_warm = problem.response(x - mu * direction, warm)
-        plus = problem.objective(x + mu * direction, plus_y)
-        minus = problem.objective(x - mu * direction, minus_y)
+        plus = problem.objective(x if cross_evaluation else x + mu * direction, plus_y)
+        minus = problem.objective(x if cross_evaluation else x - mu * direction, minus_y)
         return (plus, plus_y, plus_warm), (minus, minus_y, minus_warm)
 
 
@@ -106,6 +106,25 @@ class PISO(Method):
     def __init__(self, *args):
         super().__init__(*args)
         self.momentum, self.known_state = np.zeros(self.problem.dimension, dtype=float), None
+        self.cross_evaluation = self.p.get("cross_evaluation", False)
+        if self.cross_evaluation and float(self.p["gamma"]) != 1:
+            raise ValueError("Cross-evaluation requires gamma = 1")
+
+    def initialize(self, x, y, warm):
+        if not self.p.get("warm_start", False):
+            return 0
+        d = self.problem.dimension
+        radius = float(self.p.get("warm_radius", self.p["radius"]))
+        if radius <= 0:
+            raise ValueError("The warm-start radius must be positive")
+        basis = haar_frame(self.tag_seed(0, "piso-warm-start"), d, d)
+        for direction in basis.T:
+            plus, minus = self.two_point(x, direction, radius, warm, self.cross_evaluation)
+            self.momentum += (plus[0] - minus[0]) / (2 * radius) * direction
+        if not self.cross_evaluation:
+            self.momentum -= float(self.p["gamma"]) * self.problem.partial_x(x, y)
+        # The initial response at x is reused by the first update.
+        return 2 * d
 
     def gradient(self, x, y, warm, iteration):
         d, p = self.problem.dimension, self.p
@@ -117,10 +136,11 @@ class PISO(Method):
         else:
             direction = np.random.default_rng(self.tag_seed(iteration, "piso-gaussian")).normal(size=d)
         mu = float(p["radius"]) / np.sqrt(float(d))
-        plus, minus = self.two_point(x, direction, mu, warm)
+        plus, minus = self.two_point(x, direction, mu, warm, self.cross_evaluation)
         gamma = float(p["gamma"])
         rho = 1.0 - 1.0 / (float(d) if self.cycle else float(d) + 2.0) if p["rho"] == "optimal" else float(p["rho"])
-        innovation = float((plus[0] - minus[0]) / (2.0 * mu)) - float(np.dot(gamma * known + self.momentum, direction))
+        centre = self.momentum if self.cross_evaluation else gamma * known + self.momentum
+        innovation = float((plus[0] - minus[0]) / (2.0 * mu)) - float(np.dot(centre, direction))
         residual = self.momentum + innovation * direction
         momentum = rho * self.momentum + (1.0 - rho) * residual
         mixing = float(p["lambda"]) if self.two_level else 0.0
@@ -151,7 +171,8 @@ def run_method(name, params, problem, seed, instance_id, iterations):
     method = METHODS[name](params, problem, seed, instance_id)
     x = problem.initial_decision()
     y, warm = problem.response(x, None)
-    objectives, calls, total = [problem.objective(x, y)], [0], 0
+    total = method.initialize(x, y, warm) if isinstance(method, PISO) else 0
+    objectives, calls = [problem.objective(x, y)], [total]
     sign = 1.0 if problem.sense == "max" else -1.0
     for iteration in range(iterations):
         gradient, plus, minus, used = method.gradient(x, y, warm, iteration)

@@ -4,10 +4,12 @@ import numpy as np
 from .problem import directional_difference, gradients, make_problem
 
 
-TRACK, TRACKER, MEMORYLESS, BLACK_BOX, SMOOTH, GUIDE = range(6)
+TRACK, TRACKER, MEMORYLESS, BLACK_BOX, SMOOTH, GUIDE, CROSS = range(7)
 METHODS = {
     "PISO": (TRACK, False, False),
     "PISOWarm": (TRACK, True, False),
+    "PISOCross": (CROSS, False, False),
+    "PISOCrossWarm": (CROSS, True, False),
     "GaussianPISO": (TRACK, False, True),
     "Tracker": (TRACKER, False, False),
     "TrackerWarm": (TRACKER, True, False),
@@ -35,8 +37,9 @@ def trace(problem, seed, method, warm, gaussian, step, parameter, radius,
     known, hidden = np.zeros(dimension), np.zeros(dimension)
     direction, centre, auxiliary = np.zeros(dimension), np.zeros(dimension), np.zeros(dimension)
     residual = np.zeros(dimension)
-    uses_known = method in (TRACK, MEMORYLESS, SMOOTH)
-    tracking = method in (TRACK, TRACKER, SMOOTH)
+    cross = method == CROSS
+    uses_known = method in (TRACK, MEMORYLESS, SMOOTH, CROSS)
+    tracking = method in (TRACK, TRACKER, SMOOTH, CROSS)
     count = int(parameter) if method in (MEMORYLESS, BLACK_BOX) else 1
     if method == GUIDE:
         update_cost = 3 if parameter < 1 else 2
@@ -47,16 +50,17 @@ def trace(problem, seed, method, warm, gaussian, step, parameter, radius,
     budget = checkpoints[-1]
 
     if warm:
-        warm_cost = 2 * dimension + int(uses_known)
+        warm_cost = 2 * dimension + int(uses_known and not cross)
         if warm_cost <= budget:
             basis = np.linalg.qr(np.random.standard_normal((dimension, dimension)))[0]
-            gradients(x, problem, known, hidden)
+            if uses_known and not cross:
+                gradients(x, problem, known, hidden)
             for j in range(dimension):
                 column = basis[:, j].copy()
-                derivative = directional_difference(x, column, warm_radius, noise, problem)
+                derivative = directional_difference(x, column, warm_radius, noise, problem, cross)
                 for i in range(dimension):
                     momentum[i] += derivative * column[i]
-            if uses_known:
+            if uses_known and not cross:
                 momentum -= known
             used = warm_cost
         else:
@@ -99,7 +103,9 @@ def trace(problem, seed, method, warm, gaussian, step, parameter, radius,
 
         if not uses_known:
             known[:] = 0.0
-        if method == SMOOTH:
+        if cross:
+            centre[:] = 0.0
+        elif method == SMOOTH:
             norm = 0.0
             for i in range(dimension):
                 centre[i] = np.random.standard_normal()
@@ -118,7 +124,7 @@ def trace(problem, seed, method, warm, gaussian, step, parameter, radius,
                 norm += direction[i] ** 2
             if not gaussian:
                 direction *= np.sqrt(dimension / norm)
-            derivative = directional_difference(x, direction, probe_radius, noise, problem)
+            derivative = directional_difference(x, direction, probe_radius, noise, problem, cross)
             prediction = 0.0
             for i in range(dimension):
                 prediction += (centre[i] + momentum[i]) * direction[i]

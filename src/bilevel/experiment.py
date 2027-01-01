@@ -12,7 +12,7 @@ from .problems import GENERATORS
 
 def _task(args):
     name, params, problem, seed, instance_id, iterations = args
-    return run_method(name, params, problem, seed, instance_id, iterations)
+    return run_method(name.partition(":")[0], params, problem, seed, instance_id, iterations)
 
 
 def run(config, output_dir, jobs=1):
@@ -20,9 +20,15 @@ def run(config, output_dir, jobs=1):
     seed, iterations = int(experiment["seed"]), int(experiment["iterations"])
     instances = GENERATORS[family](config, seed)
     store = RunStore(output_dir / "runs")
+    variants = experiment.get("variants", False)
+    methods = config["methods"]
+    if variants:
+        from .variants import variant_methods
+        methods = variant_methods(config)
     tasks = [(name, params, problem, seed, i, iterations)
-             for i, problem in enumerate(instances) for name, params in config["methods"].items()]
-    keys = [short_hash([family, experiment, config["problem"], name, params, i]) for name, params, _, _, i, _ in tasks]
+             for i, problem in enumerate(instances) for name, params in methods.items()]
+    settings = {key: value for key, value in experiment.items() if key != "variants"}
+    keys = [short_hash([family, settings, config["problem"], name, params, i]) for name, params, _, _, i, _ in tasks]
     pending = [(task, key) for task, key in zip(tasks, keys) if store.load(key) is None]
     with ProcessPoolExecutor(max_workers=max(1, jobs)) as pool, tqdm(total=len(pending), desc=family) as bar:
         for (_, key), result in zip(pending, pool.map(_task, [task for task, _ in pending], chunksize=4)):
@@ -31,19 +37,30 @@ def run(config, output_dir, jobs=1):
     rows = []
     for (name, _, problem, _, i, _), key in zip(tasks, keys):
         objectives, calls = store.load(key)
-        rows += [{"instance": i, "dimension": problem.dimension, "method": name, "iteration": t,
-                  "objective": o, "oracle_calls": c} for t, (o, c) in enumerate(zip(objectives, calls))]
-    report(pd.DataFrame(rows), config, output_dir)
+        rows.append(pd.DataFrame({"instance": i, "dimension": problem.dimension, "method": name,
+                                  "iteration": np.arange(len(objectives)), "objective": objectives,
+                                  "oracle_calls": calls}))
+    raw = pd.concat(rows, ignore_index=True)
+    if variants:
+        from .variants import report_variants
+        report_variants(raw, config, output_dir)
+    else:
+        report(raw, config, output_dir)
 
 
-def report(raw, config, output_dir):
-    family, plotting = config["family"], config["plotting"]
-    reference = raw[raw["method"].isin(plotting["normalization_methods"])]
+def normalize(raw, methods):
+    reference = raw[raw["method"].isin(methods)]
     extrema = reference.groupby("instance")["objective"].agg(low="min", high="max").reset_index()
     raw = raw.merge(extrema, on="instance", how="left")
     span = raw["high"] - raw["low"]
     raw["normalized"] = np.where(span > 1.0e-14, (raw["objective"] - raw["low"]) / span, 0.0)
-    raw.drop(columns=["low", "high"]).to_csv(output_dir / "runs.csv", index=False)
+    return raw.drop(columns=["low", "high"])
+
+
+def report(raw, config, output_dir):
+    family, plotting = config["family"], config["plotting"]
+    raw = normalize(raw, plotting["normalization_methods"])
+    raw.to_csv(output_dir / "runs.csv", index=False)
     methods = plotting["methods"]
     summary = (raw[raw["method"].isin(methods)].groupby(["method", "iteration"])["normalized"]
                .quantile([0.10, 0.25, 0.50, 0.75, 0.90]).unstack().reset_index())

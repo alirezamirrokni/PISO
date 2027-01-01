@@ -26,11 +26,11 @@ suites:
   radius:
     values: [0.125, 0.25, 0.5, 1.0, 2.0, 4.0]
     noise: 0.01
-    methods: [PISO, PISOSmoothed]
+    methods: [PISO, PISOCross, PISOSmoothed]
   warm_start:
     budgets: [400, 1000, 2000, 8000]
     smoothness_values: [0.1, 0.3]
-    methods: [PISO, PISOWarm, Tracker, TrackerWarm]
+    methods: [PISO, PISOWarm, PISOCross, PISOCrossWarm, Tracker, TrackerWarm]
   guided_early:
     budgets: [10, 20, 30, 50, 100, 400]
     smoothness_values: [0.1, 0.3]

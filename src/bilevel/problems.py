@@ -1,5 +1,6 @@
 import heapq
 
+from numba import njit
 import numpy as np
 
 
@@ -139,6 +140,29 @@ def bisect_positive_root(function, size):
     return 0.5 * (low + high)
 
 
+@njit(cache=True)
+def _security_effort(c0, dual, initial, value, cost, budget):
+    # The coordinates are independent at a fixed dual value. Avoid allocating
+    # a vector of temporary arrays for each of the ten Newton steps.
+    effort, derivative = np.empty(len(c0)), np.empty(len(c0))
+    for i, current in enumerate(c0):
+        safe = max(current, 1e-12)
+        h0 = value[i] / safe
+        y = 0.0
+        if h0 > dual:
+            guess = (h0 - dual) / (cost[i] + 2.0 * value[i] / safe**2) if initial is None else initial[i]
+            y = min(max(guess, 0.0), budget)
+            for _ in range(10):
+                denominator = max(current + y, 1e-12)
+                equation = value[i] * current / denominator**2 - cost[i] * y - dual
+                slope = -2.0 * value[i] * current / denominator**3 - cost[i]
+                if abs(slope) > 1e-14:
+                    y = min(max(y - equation / slope, 0.0), budget)
+        effort[i] = y
+        derivative[i] = -2.0 * value[i] * current / max(current + y, 1e-12)**3 - cost[i]
+    return effort, derivative
+
+
 class Security:
     family, sense = "security", "min"
 
@@ -167,23 +191,7 @@ class Security:
         return self.defender_value * (x + self.baseline) / denominator ** 2
 
     def effort_at_dual(self, c0, dual, initial):
-        h0 = self.attacker_value / np.maximum(c0, 1e-12)
-        active = h0 > dual
-        if initial is None:
-            effort = np.maximum((h0 - dual) / (self.attacker_cost + 2.0 * self.attacker_value / np.maximum(c0, 1e-12) ** 2), 0.0)
-        else:
-            effort = np.maximum(np.asarray(initial, dtype=float), 0.0).copy()
-        effort = np.minimum(effort, self.budget)
-        effort[~active] = 0.0
-        for _ in range(10):
-            denominator = np.maximum(c0 + effort, 1e-12)
-            equation = self.attacker_value * c0 / denominator ** 2 - self.attacker_cost * effort - dual
-            derivative = -2.0 * self.attacker_value * c0 / denominator ** 3 - self.attacker_cost
-            update = np.divide(equation, derivative, out=np.zeros_like(equation), where=np.abs(derivative) > 1e-14)
-            effort = np.clip(effort - update, 0.0, self.budget)
-            effort[~active] = 0.0
-        denominator = np.maximum(c0 + effort, 1e-12)
-        return effort, -2.0 * self.attacker_value * c0 / denominator ** 3 - self.attacker_cost
+        return _security_effort(c0, dual, initial, self.attacker_value, self.attacker_cost, self.budget)
 
     def response(self, x, warm=None):
         c0 = np.maximum(np.asarray(x, dtype=float) + self.baseline, 1e-10)

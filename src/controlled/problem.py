@@ -17,13 +17,16 @@ def make_problem(dimension, seed, hidden_smoothness):
 
 
 @nb.njit(cache=True, fastmath=True)
-def objective(x, problem):
+def objective(x, problem, hidden_only=False):
     curvature, shift, phase, linear, scale, smoothness = problem
     value = 0.0
     diagonal = np.sqrt(0.5)
     for i in range(x.size):
-        t = (x[i] - shift[i]) / scale
-        value += curvature[i] * scale * scale * (0.25 * t * t + 0.5 * (np.sqrt(1 + t * t) - 1)) + linear[i] * x[i]
+        if hidden_only:
+            value += linear[i] * x[i]
+        else:
+            t = (x[i] - shift[i]) / scale
+            value += curvature[i] * scale * scale * (0.25 * t * t + 0.5 * (np.sqrt(1 + t * t) - 1)) + linear[i] * x[i]
     for i in range(0, x.size - 1, 2):
         plus = diagonal * (x[i] + x[i + 1])
         minus = diagonal * (x[i] - x[i + 1])
@@ -53,7 +56,9 @@ def gradients(x, problem, known, hidden):
 
 
 @nb.njit(cache=True, fastmath=True)
-def directional_difference(x, direction, radius, noise, problem):
+def directional_difference(x, direction, radius, noise, problem, cross_evaluation=False):
     # Independent Gaussian noise on the two deployments has this difference law.
-    return (objective(x + radius * direction, problem) - objective(x - radius * direction, problem)
+    # Holding the decision fixed cancels k(x) between the two observations.
+    return (objective(x + radius * direction, problem, cross_evaluation)
+            - objective(x - radius * direction, problem, cross_evaluation)
             + noise * np.sqrt(2.0) * np.random.standard_normal()) / (2 * radius)

@@ -9,7 +9,7 @@ import pandas as pd
 from tqdm import tqdm
 
 from ..common import STYLES, RunStore, legend_below, save_figure, short_hash, style_axis
-from .methods import METHODS, SMOOTH, TRACK, TRACKER, evaluate
+from .methods import CROSS, METHODS, SMOOTH, TRACK, TRACKER, evaluate
 from .problem import gradients, make_problem
 
 
@@ -58,7 +58,7 @@ def make_cases(config):
 
 def grid(exp, case, method):
     steps = 2.0 ** -np.asarray(exp["step_exponents"], dtype=float)
-    if METHODS[method][0] in (TRACK, TRACKER, SMOOTH):
+    if METHODS[method][0] in (TRACK, TRACKER, SMOOTH, CROSS):
         values = 2.0 ** -np.asarray(exp["gain_exponents"], dtype=float) / case.dimension
     elif method == "ZOSMany":
         values = np.rint(case.dimension * np.array(exp["dimension_multipliers"], dtype=float))

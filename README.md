@@ -45,6 +45,7 @@ python main.py classification            # classification figure + summary.csv (
 python main.py controlled --jobs 8       # controlled.pdf and controlled-study CSV tables
 python main.py routing --jobs 8          # routing_trajectories.pdf, routing_pairwise_*.pdf
 python main.py security --jobs 8         # security_trajectories.pdf, security_by_dimension.pdf
+python main.py security --jobs 8 --set experiment.variants=true --output results/security_variants
 python main.py rl --jobs 8               # rl.pdf
 python main.py ablations --jobs 8        # components, γ, ρ, ρ_K, λ and cycle-length ablations
 ```
@@ -69,6 +70,10 @@ python main.py rl --set "experiment.seeds=[100,101]" experiment.max_trajectories
 All hyperparameters are in `configs/`; the tuning grids are listed in the appendix of the paper. The routing and security games use the prescribed momentum $\rho^\star = 1 - 1/c_d$ for each instance (`rho: optimal`). The known-component momentum is $\rho_K = 0$ (a fresh known estimate) everywhere except performative RL, which uses $\rho_K = 0.9$, and the $\rho_K$ ablation. The known state starts at $h_0 = \hat g_K(x_0)$.
 
 The controlled study tunes each method on 16 problem instances and evaluates the selected setting on 64 different instances. The early guided-direction sweep uses 64 tuning and 256 evaluation instances. The budget counts the warm start and the deployments used to obtain the known gradient. The controlled runner saves endpoint results in `summary.csv`, recorded curves in `trajectories.csv`, and the search results in `tuning.csv`. The guided-direction results and starting alignment are in `guided.csv` and `guided_alignment.csv`.
+
+The controlled radius sweep includes cross-evaluation, which holds the decision fixed in the two function evaluations. The warm-start sweep compares both estimators with and without initialization. Plain initialization uses $2d+1$ deployments and cross-evaluation uses $2d$. Both estimators use three deployments per update.
+
+The security variant experiment uses the four PISO configurations from `configs/security.yaml` with the same probes across initializations and estimators. A warm start reuses the initial response and adds $2d$ deployments. The runner reports results at 500 updates and at a common budget of 1,500 deployments in `summary.csv` and `endpoints.csv`. The plot `security_variants.pdf` shows the median paired change in normalized objective from a warm start in groups of 50 dimensions.
 
 ## Baselines
 
