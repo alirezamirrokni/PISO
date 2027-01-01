@@ -169,21 +169,7 @@ def zo_ogvr(problem, p, rng, max_samples, metric_samples):
     return trace
 
 
-def initialize_residual(problem, x, gamma, radius, count, rng, budget):
-    cost = (2 * problem.n + 1) * count
-    if cost > budget:
-        raise ValueError("The warm start exceeds the sample budget")
-    basis = haar_frame(rng, problem.n, problem.n)
-    differences = np.empty(problem.n)
-    for i, direction in enumerate(basis.T):
-        plus, _ = problem.sample_losses(x + radius * direction, count, rng)
-        minus, _ = problem.sample_losses(x - radius * direction, count, rng)
-        differences[i] = (plus.mean() - minus.mean()) / (2 * radius)
-    known = problem.sample_known_gradient(x, count, rng)
-    return basis @ differences - gamma * known, cost
-
-
-def piso(problem, p, rng, max_samples, metric_samples, cycle=False, mixing=None, warm_rng=None, strict_budget=False):
+def piso(problem, p, rng, max_samples, metric_samples, cycle=False, mixing=None):
     x, n = problem.initial_x, problem.n
     trace = Trace()
     trace.record(problem, x, 0, metric_samples, rng)
@@ -193,19 +179,14 @@ def piso(problem, p, rng, max_samples, metric_samples, cycle=False, mixing=None,
         cycle_length = int(p["cycle_length"])
         frame, position = haar_frame(rng, n, cycle_length), 0
     samples, k = 0, 0
-    if warm_rng is not None:
-        momentum, samples = initialize_residual(problem, x, gamma, float(p["radius"]),
-                                                int(p["batch_initial"]), warm_rng, max_samples)
     while samples <= max_samples:
         known_count, plus_count, minus_count = piso_batches(p, batch_size(p, k))
-        if strict_budget and samples + known_count + plus_count + minus_count > max_samples:
-            break
         mu = float(p["radius"]) * float(p["radius_decay"]) ** k / np.sqrt(n)
         beta = float(p["step_size"]) * float(p["step_decay"]) ** k
         direction = np.sqrt(n) * np.asarray(frame[:, position], dtype=float) if cycle else rng.normal(size=n)
         plus, _ = problem.sample_losses(x + mu * direction, plus_count, rng)
         minus, _ = problem.sample_losses(x - mu * direction, minus_count, rng)
-        known = problem.sample_known_gradient(x, known_count, rng)
+        known = problem.partial_gradients(problem.sample_demands(x, known_count, rng)).mean(axis=0)
         derivative = float((plus.mean() - minus.mean()) / (2.0 * mu))
         innovation = derivative - float(np.dot(gamma * known + momentum, direction))
         residual = momentum + innovation * direction

@@ -159,29 +159,14 @@ def piso(problem, p, rng, budget, recorder, cycle=False, two_level=False):
         length = min(int(p["cycle_length"]), n)
         frame, position = haar_frame(rng, n, length), 0
     residual, known_state = np.zeros(n, dtype=float), None
-    if p.get("warm_start"):
-        samples = 2 * n * pair_count + known_count
-        if samples > budget:
-            raise ValueError("The warm start exceeds the trajectory budget")
-        warm_rng = np.random.RandomState(int(p["warm_seed"]))
-        basis = haar_frame(warm_rng, n, n)
-        radius = float(p["radius"])
-        differences = np.empty(n)
-        for i, direction in enumerate(basis.T):
-            plus, minus = problem.paired_values(theta + radius * direction, theta - radius * direction,
-                                                pair_count, warm_rng)
-            differences[i] = (plus.mean() - minus.mean()) / (2 * radius)
-        # The initial known-gradient batch also initializes the known state.
-        known_state = problem.sample_known_gradient(theta, known_count, rng)
-        residual = basis @ differences - gamma * known_state
     while samples + total + (known_count if known_state is None else 0) <= budget:
         if known_state is None:
-            known_state = problem.sample_known_gradient(theta, known_count, rng)
+            known_state = problem.known_gradient(theta, problem.sample_trajectories(theta, known_count, rng))
             samples += known_count
-        known = problem.sample_known_gradient(theta, known_count, rng)
+        known = problem.known_gradient(theta, problem.sample_trajectories(theta, known_count, rng))
         direction = np.sqrt(n) * np.asarray(frame, dtype=float)[:, position] if cycle else rng.normal(size=n)
         mu = schedule(p, "radius", samples) / np.sqrt(n)
-        plus, minus = problem.paired_values(theta + mu * direction, theta - mu * direction, pair_count, rng)
+        plus, _, minus, _ = problem.sample_paired_losses(theta + mu * direction, theta - mu * direction, pair_count, rng)
         innovation = float((plus.mean() - minus.mean()) / (2.0 * mu)) - float(np.dot(gamma * known + residual, direction))
         observation = residual + innovation * np.asarray(direction)
         residual_next = rho * residual + (1.0 - rho) * observation

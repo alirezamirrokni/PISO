@@ -51,9 +51,6 @@ class PricingProblem:
     def evaluate(self, x, count, rng):
         return float(self.sample_losses(x, count, rng)[0].mean())
 
-    def sample_known_gradient(self, x, count, rng):
-        return self.partial_gradients(self.sample_demands(x, count, rng)).mean(axis=0)
-
     @staticmethod
     def partial_gradients(demands):
         return -np.asarray(demands)[:, :-1].astype(float, copy=False)

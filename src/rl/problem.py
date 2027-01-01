@@ -1,51 +1,6 @@
-from numba import njit
 import numpy as np
 
 from .gridworld import Gridworld
-
-
-@njit(cache=True)
-def _rollouts(initial, actor, follower, transitions, rewards, horizon, discount, draws, count):
-    # Use inverse CDF sampling in the same order as the scalar trajectory.
-    states = np.empty((count, horizon), dtype=np.int64)
-    actions = np.empty_like(states)
-    path_rewards = np.empty((count, horizon))
-    lengths = np.zeros(count, dtype=np.int64)
-    returns = np.zeros(count)
-    stride = 1 + 2 * horizon if draws.ndim == 2 else 0
-    draws = draws.ravel()
-    cursor = 0
-    for i in range(count):
-        if stride:
-            cursor = i * stride
-        state = np.searchsorted(initial, draws[cursor], side="right")
-        cursor += 1
-        weight = 1.0
-        for t in range(horizon):
-            if state == len(initial) - 1:
-                break
-            action = np.searchsorted(actor[state], draws[cursor], side="right")
-            intervention = np.searchsorted(follower[state], draws[cursor + 1], side="right")
-            cursor += 2
-            states[i, t], actions[i, t] = state, action
-            path_rewards[i, t] = rewards[state, action, intervention]
-            returns[i] += weight * path_rewards[i, t]
-            weight *= discount
-            state = transitions[state, action, intervention]
-            lengths[i] += 1
-    return returns, states, actions, path_rewards, lengths, cursor
-
-
-@njit(cache=True)
-def _gradient(states, actions, lengths, rewards, scores, discount):
-    gradient = np.zeros(scores.shape[-1])
-    for i in range(len(lengths)):
-        future = 0.0
-        for t in range(lengths[i] - 1, -1, -1):
-            state, action = states[i, t], actions[i, t]
-            future = rewards[i, t] + discount * future
-            gradient -= discount**t * future * scores[state, action]
-    return gradient / len(lengths)
 
 
 class PerformativeRL:
@@ -118,32 +73,6 @@ class PerformativeRL:
     def sample_trajectories(self, theta, count, rng):
         principal, follower = self.deploy(theta)
         return [self.trajectory(principal, follower, rng) for _ in range(int(count))]
-
-    def _batch(self, theta, count, draws):
-        principal, follower = self.deploy(theta)
-
-        def cdf(probabilities):
-            cumulative = probabilities.cumsum(axis=-1)
-            return cumulative / cumulative[..., -1:]
-
-        return _rollouts(cdf(self.env.rho), cdf(principal), cdf(follower), self.env.joint_next,
-                         self.env.principal_rewards, self.horizon, self.discount, draws, count)
-
-    def sample_known_gradient(self, theta, count, rng):
-        state = rng.get_state()
-        draws = rng.random_sample(count * (1 + 2 * self.horizon))
-        _, states, actions, rewards, lengths, used = self._batch(theta, count, draws)
-        if used != draws.size:
-            rng.set_state(state)
-            rng.random_sample(used)
-        scores = self.phi - (self.policy(theta)[:, :, None] * self.phi).sum(axis=1, keepdims=True)
-        return _gradient(states, actions, lengths, rewards, scores, self.discount)
-
-    def paired_values(self, theta_plus, theta_minus, count, rng):
-        seeds = rng.randint(0, 2 ** 31 - 1, size=count, dtype=np.int64)
-        draws = np.array([np.random.RandomState(int(s)).random_sample(1 + 2 * self.horizon) for s in seeds])
-        # Each pair uses a separate common random stream, even after early termination.
-        return tuple(-self._batch(theta, count, draws)[0] for theta in (theta_plus, theta_minus))
 
     def discounted_return(self, path):
         value, discount = 0.0, 1.0

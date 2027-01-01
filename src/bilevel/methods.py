@@ -107,6 +107,8 @@ class PISO(Method):
         super().__init__(*args)
         self.momentum, self.known_state = np.zeros(self.problem.dimension, dtype=float), None
         self.cross_evaluation = self.p.get("cross_evaluation", False)
+        if (self.cross_evaluation or self.p.get("warm_start", False)) and self.problem.family != "security":
+            raise ValueError("Warm starts and cross-evaluation require a security game.")
         if self.cross_evaluation and float(self.p["gamma"]) != 1:
             raise ValueError("Cross-evaluation requires gamma = 1")
 

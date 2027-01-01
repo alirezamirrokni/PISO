@@ -17,10 +17,12 @@ def _task(args):
 
 def run(config, output_dir, jobs=1):
     family, experiment = config["family"], config["experiment"]
+    variants = experiment.get("variants", False)
+    if variants and family != "security":
+        raise ValueError("The variant experiment requires the security configuration.")
     seed, iterations = int(experiment["seed"]), int(experiment["iterations"])
     instances = GENERATORS[family](config, seed)
     store = RunStore(output_dir / "runs")
-    variants = experiment.get("variants", False)
     methods = config["methods"]
     if variants:
         from .variants import variant_methods

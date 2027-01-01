@@ -1,6 +1,6 @@
 import numpy as np
 
-from ..pricing.methods import Trace, batch_size, haar_frame, initialize_residual, piso_batches
+from ..pricing.methods import Trace, batch_size, haar_frame, piso_batches
 
 
 def normalized(vector, tolerance=0.0):
@@ -141,7 +141,7 @@ def zo_ogvr(problem, p, rng, max_samples, metric_samples):
     return trace
 
 
-def piso(problem, p, rng, max_samples, metric_samples, cycle=False, mixing=None, warm_rng=None, strict_budget=False):
+def piso(problem, p, rng, max_samples, metric_samples, cycle=False, mixing=None):
     x, n = problem.initial_x, problem.n
     trace = Trace()
     trace.record(problem, x, 0, metric_samples, rng)
@@ -151,15 +151,10 @@ def piso(problem, p, rng, max_samples, metric_samples, cycle=False, mixing=None,
         cycle_length = min(int(p["cycle_length"]), n)
         frame, position = haar_frame(rng, n, cycle_length), 0
     samples, k = 0, 0
-    if warm_rng is not None:
-        momentum, samples = initialize_residual(problem, x, gamma, float(p["radius"]),
-                                                int(p["batch_initial"]), warm_rng, max_samples)
     while samples <= max_samples:
         known_count, plus_count, minus_count = piso_batches(p, batch_size(p, k))
-        if strict_budget and samples + known_count + plus_count + minus_count > max_samples:
-            break
         beta = exponential(p["step_size"], p["step_decay"], k)
-        known = problem.sample_known_gradient(x, known_count, rng)
+        known = problem.known_gradient(x, problem.sample_observations(x, known_count, rng))
         mu = exponential(p["radius"], p["radius_decay"], k) / np.sqrt(n)
         if cycle:
             direction = np.sqrt(n) * np.asarray(frame[:, position], dtype=float)

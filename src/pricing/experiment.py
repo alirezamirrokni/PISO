@@ -9,9 +9,6 @@ from .problem import WEEKS, PricingProblem
 
 
 def run(config, output_dir, jobs=1):
-    if config["experiment"].get("warm_start"):
-        from .warm_start import run_comparison
-        return run_comparison(config, output_dir, jobs)
     experiment, spec, methods = config["experiment"], config["problem"], config["methods"]
     seed, simulations = int(experiment["seed"]), int(experiment["simulations"])
     weeks = [str(week).zfill(2) for week in experiment["weeks"]]
