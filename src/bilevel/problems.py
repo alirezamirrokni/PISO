@@ -4,6 +4,56 @@ from numba import njit
 import numpy as np
 
 
+@njit(cache=True)
+def _assignment(toll, flow, latency_a, latency_b, sensitivities, origins, destinations,
+                demands, order, offsets, edges, heads, tails):
+    result = np.zeros((len(origins), len(toll)))
+    latency = latency_a * flow + latency_b
+    for group in range(len(origins)):
+        distance = np.full(len(order), np.inf)
+        previous = np.full(len(order), -1)
+        source, node = origins[group], destinations[group]
+        weights = latency + toll / sensitivities[group]
+        distance[source] = 0.0
+        for u in order:
+            if np.isfinite(distance[u]):
+                for position in range(offsets[u], offsets[u + 1]):
+                    edge = edges[position]
+                    v = heads[edge]
+                    candidate = distance[u] + weights[edge]
+                    if candidate < distance[v] - 1e-14:
+                        distance[v], previous[v] = candidate, edge
+        while node != source:
+            edge = previous[node]
+            if edge < 0:
+                raise ValueError("Unreachable routing destination")
+            result[group, edge] = demands[group]
+            node = tails[edge]
+    return result
+
+
+@njit(cache=True)
+def _routing_solve(toll, group_flow, latency_a, latency_b, sensitivities, origins, destinations,
+                   demands, order, offsets, edges, heads, tails, tolerance, iterations):
+    weight = toll[None, :] / sensitivities[:, None]
+    for _ in range(iterations):
+        aggregate = group_flow.sum(axis=0)
+        direction = _assignment(toll, aggregate, latency_a, latency_b, sensitivities, origins,
+                                destinations, demands, order, offsets, edges, heads, tails) - group_flow
+        aggregate_direction = direction.sum(axis=0)
+        edge_gradient = latency_a * aggregate + latency_b
+        directional = np.dot(edge_gradient, aggregate_direction) + np.sum(weight * direction)
+        if -directional <= tolerance * (1.0 + np.dot(edge_gradient, aggregate)):
+            break
+        curvature = np.dot(latency_a, aggregate_direction ** 2)
+        if curvature <= 1e-18:
+            step = 1.0 if directional < 0.0 else 0.0
+        else:
+            step = min(1.0, max(0.0, -directional / curvature))
+        group_flow += step * direction
+    return group_flow
+
+
 class Routing:
     family, sense = "routing", "max"
 
@@ -33,6 +83,13 @@ class Routing:
                 indegree[v] -= 1
                 if indegree[v] == 0:
                     heapq.heappush(queue, v)
+
+        # Flatten the adjacency lists once for the compiled shortest-path solver.
+        self.graph = (
+            np.asarray(self.order, dtype=np.int64),
+            np.concatenate(([0], np.cumsum([len(row) for row in self.adjacency]))),
+            np.asarray([edge for row in self.adjacency for _, edge in row], dtype=np.int64),
+        )
 
     def initial_decision(self):
         return np.zeros(self.dimension, dtype=float)
@@ -66,13 +123,8 @@ class Routing:
         return path[::-1]
 
     def all_or_nothing(self, toll, flow):
-        latency = self.latency_a * flow + self.latency_b
-        assignment = np.zeros((self.n_groups, self.dimension), dtype=float)
-        for group in range(self.n_groups):
-            path = self.shortest_path(latency + toll / self.sensitivities[group],
-                                      int(self.origins[group]), int(self.destinations[group]))
-            assignment[group, path] = self.demands[group]
-        return assignment
+        return _assignment(toll, flow, self.latency_a, self.latency_b, self.sensitivities,
+                           self.origins, self.destinations, self.demands, *self.graph, self.heads, self.tails)
 
     def response(self, x, warm=None):
         toll = np.asarray(x, dtype=float)
@@ -80,18 +132,9 @@ class Routing:
             group_flow = np.asarray(warm["group_flow"], dtype=float).copy()
         else:
             group_flow = self.all_or_nothing(toll, np.zeros(self.dimension, dtype=float))
-        for _ in range(self.max_iterations):
-            aggregate = group_flow.sum(axis=0)
-            direction = self.all_or_nothing(toll, aggregate) - group_flow
-            aggregate_direction = direction.sum(axis=0)
-            edge_gradient = self.latency_a * aggregate + self.latency_b
-            directional = float(np.dot(edge_gradient, aggregate_direction))
-            directional += float(np.sum((toll[None, :] / self.sensitivities[:, None]) * direction))
-            if -directional <= self.tolerance * (1.0 + float(np.dot(edge_gradient, aggregate))):
-                break
-            curvature = float(np.dot(self.latency_a, aggregate_direction ** 2))
-            step = (1.0 if directional < 0.0 else 0.0) if curvature <= 1.0e-18 else float(np.clip(-directional / curvature, 0.0, 1.0))
-            group_flow += step * direction
+        group_flow = _routing_solve(toll, group_flow, self.latency_a, self.latency_b, self.sensitivities,
+                                   self.origins, self.destinations, self.demands, *self.graph,
+                                   self.heads, self.tails, self.tolerance, self.max_iterations)
         return group_flow.sum(axis=0), {"group_flow": group_flow}
 
 

@@ -84,6 +84,9 @@ class StrategicClassification:
         observations = self.sample_observations(x, count, rng)
         return self.loss_from_observations(x, observations), observations
 
+    def sample_known_gradient(self, x, count, rng):
+        return self.known_gradient(x, self.sample_observations(x, count, rng))
+
     def known_gradient(self, x, observations):
         features = observations["features"]
         residual = sigmoid(features @ x[:-1] + x[-1]) - observations["labels"]

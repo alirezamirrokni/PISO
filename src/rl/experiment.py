@@ -16,16 +16,24 @@ def _task(args):
     config, name, seed = args
     experiment = config["experiment"]
     problem = PerformativeRL(config["environment"], config["policy"], experiment["problem_seed"])
-    method, alias = METHODS[name]
+    base = name.partition(":")[0]
+    method, alias = METHODS[base]
     rng = np.random.RandomState(hash_seed(f"{int(experiment['master_seed'])}|{int(seed)}|{alias}") & 0x7FFFFFFF)
-    return method(problem, config["methods"][name], rng, int(experiment["max_trajectories"]),
+    params = config["methods"][base]
+    if name.endswith(":warm"):
+        params = dict(params, warm_start=True, warm_seed=hash_seed(f"warm:{experiment['master_seed']}:{seed}"))
+    return method(problem, params, rng, int(experiment["max_trajectories"]),
                   Recorder(problem, experiment["evaluation_interval"]))
 
 
 def run(config, output_dir, jobs=1):
     experiment = config["experiment"]
-    tasks = [(config, name, seed) for seed in experiment["seeds"] for name in config["methods"]]
-    keys = [short_hash([experiment, config["environment"], config["policy"], name, config["methods"][name], seed])
+    methods = list(config["methods"])
+    if experiment.get("warm_start"):
+        methods = [name + suffix for name in methods if name.endswith(("PISO", "PISO2")) for suffix in ("", ":warm")]
+    tasks = [(config, name, seed) for seed in experiment["seeds"] for name in methods]
+    keys = [short_hash([experiment, config["environment"], config["policy"], name,
+                       config["methods"][name.partition(":")[0]], seed])
             for _, name, seed in tasks]
     store = RunStore(output_dir / "runs")
     pending = [(task, key) for task, key in zip(tasks, keys) if store.load(key) is None]
@@ -39,7 +47,14 @@ def run(config, output_dir, jobs=1):
         result = store.load(key)
         rows += [{"method": name, "seed": seed, "samples": s, "value": v, "occupancy_change": c}
                  for s, v, c in zip(result["samples"], result["values"], result["changes"])]
-    report(pd.DataFrame(rows), config, output_dir)
+    data = pd.DataFrame(rows)
+    if experiment.get("warm_start"):
+        data.to_csv(output_dir / "runs.csv", index=False)
+        final = data.groupby(["method", "seed"]).tail(1)
+        final.to_csv(output_dir / "endpoints.csv", index=False)
+        final.groupby("method").value.agg(["mean", "sem", "count"]).to_csv(output_dir / "summary.csv")
+    else:
+        report(data, config, output_dir)
 
 
 def bootstrap_interval(values, seed, resamples=4000):

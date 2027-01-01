@@ -9,6 +9,9 @@ from .problem import StrategicClassification, load_dataset
 
 
 def run(config, output_dir, jobs=1):
+    if config["experiment"].get("warm_start"):
+        from ..pricing.warm_start import run_comparison
+        return run_comparison(config, output_dir, jobs)
     experiment, methods = config["experiment"], config["methods"]
     seed, simulations = int(experiment["seed"]), int(experiment["simulations"])
     taus = [float(tau) for tau in experiment["taus"]]

@@ -75,6 +75,17 @@ The controlled radius sweep includes cross-evaluation, which holds the decision 
 
 The security variant experiment uses the four PISO configurations from `configs/security.yaml` with the same probes across initializations and estimators. A warm start reuses the initial response and adds $2d$ deployments. The runner reports results at 500 updates and at a common budget of 1,500 deployments in `summary.csv` and `endpoints.csv`. The plot `security_variants.pdf` shows the median paired change in normalized objective from a warm start in groups of 50 dimensions.
 
+To compare warm starts with zero initialization on the other applications, run
+
+```bash
+python main.py pricing --jobs 8 --set experiment.warm_start=true --output results/pricing_warm
+python main.py classification --jobs 8 --set experiment.warm_start=true --output results/classification_warm
+python main.py routing --jobs 8 --set experiment.variants=true --output results/routing_variants
+python main.py rl --jobs 8 --set experiment.warm_start=true --output results/rl_warm
+```
+
+Pricing and classification use the initial batch of 30 at each point of the orthonormal basis probes and at the initial decision. Both runs stop at the last complete update within the sample budget. Each method uses paired random streams, with a separate stream for the initialization. Routing uses the same protocol as security, with 150 updates or 450 deployments. The RL warm start uses 25 trajectories at each of the $2d$ probe points and shares the initial 50 trajectories for the known gradient with the initialization of the known state. The comparison uses the same 20 seeds and 100,000-trajectory budget for both initializations.
+
 ## Baselines
 
 | Setting | Baselines |
